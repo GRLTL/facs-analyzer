@@ -1,0 +1,30 @@
+# Lab data must never be committed: raw cytometry files and everything exported from them.
+*.fcs
+*.FCS
+*.lmd
+*.wsp
+*.acs
+*.mqd
+*.zip
+
+# Exported results (figures, tables, reports, saved sessions)
+*.png
+*.svg
+*.pdf
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.json
+*.txt
+# HTML reports downloaded from the app; the app itself and the browser test are kept
+*.html
+!/index.html
+!/tests/browser-test.html
+
+# macOS / editors
+.DS_Store
+._*
+.vscode/
+.idea/
+*.swp

@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FACS Analyzer</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <h1>FACS Analyzer</h1>
+    <span class="muted">FCS files are read in this browser and never leave your computer.</span>
+  </div>
+  <div class="actions">
+    <button id="btn-session" disabled title="Save roles, gates, thresholds, groups and chart settings to a .json file on this computer. Drop it together with the same .fcs files to continue later.">Save session</button>
+    <button id="btn-print" disabled title="Opens a printable report; choose “Save as PDF” in the print dialog">Print / save PDF</button>
+    <button id="btn-report-html" disabled>Download report (HTML)</button>
+    <button id="btn-csv-summary" disabled>Summary CSV</button>
+    <button id="btn-csv-pops" disabled>Populations CSV</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side">
+    <section class="panel">
+      <div id="dropzone" class="dropzone" tabindex="0">
+        <strong>Drop .fcs files here</strong>
+        <span class="muted">FCS 2.0 / 3.0 / 3.1 · several at once · add a saved session (.json) to continue</span>
+        <label class="btn primary">Choose files<input id="file-input" type="file" accept=".fcs,.FCS,.json" multiple hidden></label>
+      </div>
+      <div id="load-messages"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Samples</h2>
+      <p class="hint" id="samples-hint">No files loaded yet.</p>
+      <div id="sample-list"></div>
+    </section>
+
+    <section class="panel" id="settings">
+      <h2>Fluorescence channels</h2>
+      <div class="grid2">
+        <label>Green protein channel<select id="ch-green"></select></label>
+        <label>Name<input id="name-green" type="text" value="GFP"></label>
+        <label>Red protein channel<select id="ch-red"></select></label>
+        <label>Name<input id="name-red" type="text" value="RFP"></label>
+      </div>
+
+      <h2>Positive thresholds</h2>
+      <div class="radios">
+        <label><input type="radio" name="thr-mode" value="control" checked> From negative control,
+          <input id="thr-pct" type="number" min="50" max="99.99" step="0.1" value="99" class="num-s"> th percentile</label>
+        <label><input type="radio" name="thr-mode" value="manual"> Manual (sliders or drag the dashed lines)</label>
+      </div>
+      <div class="thr-row">
+        <span id="thr-green-label">GFP</span>
+        <input id="thr-green-slider" type="range" min="0" max="1000" step="1">
+        <input id="thr-green" type="number" min="1" step="1" class="num">
+      </div>
+      <div class="thr-row">
+        <span id="thr-red-label">RFP</span>
+        <input id="thr-red-slider" type="range" min="0" max="1000" step="1">
+        <input id="thr-red" type="number" min="1" step="1" class="num">
+      </div>
+      <p class="hint" id="thr-source"></p>
+
+      <h2>Gates</h2>
+      <label class="check"><input id="cell-on" type="checkbox"> FSC/SSC cell gate (removes debris before P1)</label>
+      <div class="grid2" id="cell-fields">
+        <label>FSC-A min<input id="cell-fscMin" type="number" step="1000" class="num"></label>
+        <label>FSC-A max<input id="cell-fscMax" type="number" step="1000" class="num"></label>
+        <label>SSC-A min<input id="cell-sscMin" type="number" step="1000" class="num"></label>
+        <label>SSC-A max<input id="cell-sscMax" type="number" step="1000" class="num"></label>
+      </div>
+      <p class="hint">P1 is set automatically on the SSC-W singlet peak for each sample. Change it on the report (drag the bracket ends or type values).</p>
+      <button id="btn-auto-all">Re-run automatic P1 for all samples</button>
+    </section>
+  </aside>
+
+  <main class="main">
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="reports" class="active">Sample reports</button>
+      <button role="tab" data-tab="compare">Compare samples</button>
+      <button role="tab" data-tab="groups">Plasmid groups</button>
+      <button role="tab" data-tab="files">Files &amp; metadata</button>
+    </nav>
+
+    <div id="tab-reports" class="tab active">
+      <div class="empty" id="reports-empty">Load .fcs files to see the per-sample reports.</div>
+      <div id="report-nav" class="report-nav" hidden>
+        <button id="btn-prev" title="Previous sample">‹</button>
+        <select id="report-select"></select>
+        <button id="btn-next" title="Next sample">›</button>
+      </div>
+      <div id="report"></div>
+    </div>
+
+    <div id="tab-compare" class="tab">
+      <div class="empty" id="compare-empty">Load at least two samples and tick them in the sample list to compare.</div>
+      <div id="compare" hidden>
+        <div class="controls">
+          <label>Channel<select id="cmp-channel"></select></label>
+          <label>Normalization<select id="cmp-norm"><option value="max">% of max</option><option value="count">Count</option></select></label>
+          <label>Events<select id="cmp-events"><option value="p1">P1 only</option><option value="all">All events</option></select></label>
+          <label>Overlay<select id="cmp-by"><option value="samples">Samples</option><option value="groups">Groups (replicates: solid, dashed)</option></select></label>
+        </div>
+        <div id="cmp-figs" class="cmp-figs"></div>
+        <h3>Summary table <span class="hint">(click a column to sort)</span></h3>
+        <div class="table-wrap"><table id="cmp-table" class="data"></table></div>
+        <h3>Written comparison</h3>
+        <div id="cmp-text" class="analysis"></div>
+      </div>
+    </div>
+
+    <div id="tab-groups" class="tab">
+      <div class="empty" id="groups-empty">Load .fcs files to group replicates.</div>
+      <div id="groups" hidden>
+        <div class="controls">
+          <label>Intensity metric<select id="grp-metric">
+            <option value="median">Median</option><option value="gmean">Geometric mean</option><option value="mean">Mean</option>
+          </select></label>
+          <label>Background control<select id="grp-bg"></select></label>
+          <label class="check"><input type="checkbox" id="grp-pct"> Show % positive per class</label>
+          <button id="btn-grp-suggest" title="Rebuild all groups from the tube names (discards manual changes)">Suggest groups from names</button>
+          <button id="btn-grp-new">New group</button>
+          <button id="btn-grp-csv">Groups CSV</button>
+        </div>
+        <p class="hint">Each replicate is one tube; its intensity is the chosen metric of its P1 events. The group value is the mean of
+          the replicate values (events are never pooled), with SD (n − 1), SEM = SD/√n and CV = SD/mean. Suggested groups are the tube
+          name without a trailing “-number” (G4 #1-1 and G4 #1-2 → G4 #1).</p>
+        <div id="grp-settings"></div>
+        <div id="grp-editor" class="grp-editor"></div>
+        <p class="hint" id="grp-controls-note"></p>
+        <h3>Group statistics</h3>
+        <div class="table-wrap"><table id="grp-table" class="data"></table></div>
+        <h3>Written summary</h3>
+        <div id="grp-text" class="analysis"></div>
+
+        <h3>Control strains</h3>
+        <p class="hint">Endogenously tagged genes, one tube each (n = 1). Matched by gene + fluorophore in the tube or file name,
+          ignoring case and separators. Expected order within a localization: high → low.</p>
+        <div class="table-wrap"><table id="ctrl-table" class="data"></table></div>
+        <div id="ctrl-text" class="analysis"></div>
+
+        <h3>Compare plasmids</h3>
+        <div class="controls">
+          <label>Channel<select id="ch-channel"><option value="both">Both (side by side)</option><option value="green">GFP</option><option value="red">RFP</option></select></label>
+          <label>Error bars<select id="ch-err"><option value="sd">SD</option><option value="sem">SEM</option></select></label>
+          <label>Y axis<select id="ch-scale"><option value="lin">Linear</option><option value="log">Log</option></select></label>
+          <label>Values<select id="ch-norm"><option value="none">Intensity</option><option value="neg">Fold vs negative control</option><option value="ref">Relative to a reference group</option></select></label>
+          <label id="ch-ref-wrap">Reference<select id="ch-ref"></select></label>
+          <label class="check"><input type="checkbox" id="ch-dots" checked> Replicate dots</label>
+        </div>
+        <div class="chart-layout">
+          <div id="chart-fig"></div>
+          <div class="chart-order">
+            <div class="hint">Shown groups and order — drag plasmids (or use ↑ ↓). Controls stay at the left.</div>
+            <ul id="chart-order"></ul>
+          </div>
+        </div>
+        <h3>Written comparison</h3>
+        <div id="chart-text" class="analysis"></div>
+
+        <h3>Lab report: results and discussion</h3>
+        <p class="hint">Choose a plasmid group to get a Results and Discussion draft written from its numbers, the background and the
+          control strains. The text follows fixed rules (nothing is sent anywhere). Check it and add what only you know: the construct,
+          the expected reporter and localization.</p>
+        <div class="empty" id="lab-empty" hidden>No plasmid groups yet.</div>
+        <div id="lab">
+          <div class="controls">
+            <span class="radios lab-mode"><label class="check"><input type="radio" name="lab-mode" value="single" checked> Single group vs controls</label>
+              <label class="check"><input type="radio" name="lab-mode" value="compare"> Compare groups</label></span>
+          </div>
+          <div id="lab-compare" hidden>
+            <div class="controls">
+              <label>Channel<select id="lab-cmp-channel"><option value="red">RFP</option><option value="green">GFP</option><option value="both">Both</option></select></label>
+              <label class="check"><input type="checkbox" id="lab-cmp-norm"> Normalize synP to its own group's TEF</label>
+            </div>
+            <div class="controls lab-map">
+              <span class="hint">Groups named by tube number get their construct from:</span>
+              <label>#1<input id="lab-map-1" type="text" size="9"></label><label>#2<input id="lab-map-2" type="text" size="9"></label>
+              <label>#3<input id="lab-map-3" type="text" size="9"></label><label>#4<input id="lab-map-4" type="text" size="9"></label>
+              <button id="lab-map-rename" title="Rename the groups, e.g. G1 #3 → G1 synP-RFP">Rename groups to constructs</button>
+            </div>
+            <div class="hint">Plasmid groups in the report (default: those shown in Compare plasmids). Metric, error bars and reference are taken from Compare plasmids.</div>
+            <div id="lab-cmp-groups" class="lab-groups"></div>
+          </div>
+          <div id="lab-single" class="controls">
+            <label>Plasmid group<select id="lab-group"></select></label>
+            <label>Construct (optional)<input id="lab-construct" type="text" placeholder="e.g. pRS416-pTDH3-mNG" size="26"></label>
+            <label>Expected reporter<select id="lab-expected">
+              <option value="auto">Not specified</option><option value="green">Green only (mNG)</option><option value="red">Red only (mSc)</option>
+              <option value="both">Green and red</option><option value="none">None (empty vector)</option></select></label>
+            <label>Expected localization<select id="lab-loc">
+              <option value="">Not specified</option><option value="cytoplasm">Cytoplasm</option><option value="nucleus">Nucleus</option>
+              <option value="plasma membrane">Plasma membrane</option><option value="mitochondria">Mitochondria</option><option value="ER">ER</option></select></label>
+          </div>
+          <div class="controls">
+            <button id="lab-copy">Copy text</button>
+            <button id="lab-download">Download (HTML)</button>
+          </div>
+          <div id="lab-fig"></div>
+          <div id="lab-text" class="analysis"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-files" class="tab">
+      <div class="empty" id="files-empty">No files loaded.</div>
+      <div id="files"></div>
+    </div>
+  </main>
+</div>
+
+<script src="js/fcs-parser.js"></script>
+<script src="js/stats.js"></script>
+<script src="js/gating.js"></script>
+<script src="js/analysis.js"></script>
+<script src="js/compare.js"></script>
+<script src="js/groups.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/labreport.js"></script>
+<script src="js/logicle.js"></script>
+<script src="js/plots.js"></script>
+<script src="js/export.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

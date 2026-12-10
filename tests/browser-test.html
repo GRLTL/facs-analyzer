@@ -1,0 +1,221 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Browser smoke test</title>
+<style>body{margin:0;font:12px sans-serif}iframe{width:1500px;height:1900px;border:0;display:block}#log{white-space:pre-wrap;padding:6px}</style></head>
+<body>
+<!-- Serve the parent FACS folder over http (python3 -m http.server) and open
+     /fcs-app/tests/browser-test.html?files=a.fcs,b.fcs&tab=reports|compare|files&sample=N&roles=i:neg|pos&ctrl=i:j
+     The app is loaded in an iframe and the listed .fcs files (relative to the FACS folder) are fed to it. -->
+<div id="log"></div>
+<iframe id="app" src="../index.html"></iframe>
+<script>
+var log = document.getElementById('log');
+function out(s) { log.textContent += s + '\n'; }
+var q = new URLSearchParams(location.search);
+var files = (q.get('files') || '').split(',').filter(Boolean);
+var frame = document.getElementById('app');
+if (q.get('h')) frame.style.height = q.get('h') + 'px'; // h=4000 for screenshots of long pages
+// scroll=<element id>: hide the log and scroll the app so that element is at the top (for screenshots)
+function scrollTo(id) { var e = frame.contentWindow.document.getElementById(id); if (e) { log.style.display = 'none'; e.scrollIntoView(); } }
+// session=1: after the fit, edit a few things, save the session, reload the app with the .fcs files + the session
+// file and compare the restored session with the saved one.
+var savedSession = null;
+// XHR instead of fetch so the test also runs from file:// (Chrome with --allow-file-access-from-files), without a server.
+function getBuffer(url) {
+  return new Promise(function (res, rej) {
+    var x = new XMLHttpRequest(); x.open('GET', url); x.responseType = 'arraybuffer';
+    x.onload = function () { res(x.response); }; x.onerror = function () { rej(new Error('cannot read ' + url)); }; x.send();
+  });
+}
+function sessionStrip(d) { d = JSON.parse(JSON.stringify(d)); delete d.saved; return JSON.stringify(d); }
+frame.addEventListener('load', function () {
+  var w = frame.contentWindow;
+  if (savedSession) {
+    Promise.all(files.map(function (f) {
+      return getBuffer('../../' + encodeURIComponent(f)).then(function (b) { return new w.File([b], f); });
+    })).then(function (fs) {
+      fs.push(new w.File([JSON.stringify(savedSession)], 'session.json'));
+      w.FACS.app.addFiles(fs);
+      setTimeout(function () {
+        var now = w.FACS.app.sessionData();
+        out('restored messages: ' + w.document.getElementById('load-messages').textContent);
+        out('session identical after restore: ' + (sessionStrip(now) === sessionStrip(savedSession)));
+        if (sessionStrip(now) !== sessionStrip(savedSession)) { out('saved: ' + sessionStrip(savedSession).slice(0, 3000)); out('now:   ' + sessionStrip(now).slice(0, 3000)); }
+        out('P1 restored: ' + w.FACS.app.state.samples.map(function (x) { return x.name + ' ' + (x.result ? x.result.nP1 : '-'); }).join(' | '));
+        out('SESSION DONE');
+      }, 8000);
+    });
+    return;
+  }
+  w.addEventListener('error', function (e) { out('APP ERROR: ' + e.message + ' @' + e.filename + ':' + e.lineno); });
+  Promise.all(files.map(function (f) {
+    return getBuffer('../../' + encodeURIComponent(f)).then(function (b) { return new w.File([b], f); });
+  })).then(function (fs) {
+    w.FACS.app.addFiles(fs);
+    var tries = 0;
+    (function wait() {
+      if (w.FACS.app.state.samples.length < fs.length && tries++ < +(q.get('maxwait') || 300)) return setTimeout(wait, 100);
+      run();
+    })();
+    function run() {
+      try {
+        var st = w.FACS.app.state;
+        if (q.get('sample')) { w.document.getElementById('report-select').value = st.samples[+q.get('sample')].id; w.document.getElementById('report-select').dispatchEvent(new w.Event('change')); }
+        (q.get('roles') || '').split(',').filter(Boolean).forEach(function (kv) {
+          var p = kv.split(':'), sel = w.document.querySelectorAll('#sample-list .sample')[+p[0]].querySelector('select');
+          sel.value = p[1]; sel.dispatchEvent(new w.Event('change'));
+        });
+        // ctrl=sampleIdx:controlIdx assigns the negative control a sample is compared with.
+        (q.get('ctrl') || '').split(',').filter(Boolean).forEach(function (kv) {
+          var p = kv.split(':'), sel = w.document.querySelectorAll('#sample-list .sample')[+p[0]].querySelector('select.ctrl');
+          sel.value = st.samples[+p[1]].id; sel.dispatchEvent(new w.Event('change'));
+        });
+        out('thresholds: ' + w.document.getElementById('thr-source').textContent);
+        // display=logicle,max,outside sets the report display options.
+        var disp = (q.get('display') || '').split(',');
+        if (disp.indexOf('logicle') >= 0) st.display.fluor = 'logicle';
+        if (disp.indexOf('max') >= 0) st.display.histNorm = 'max';
+        if (disp.indexOf('outside') >= 0) st.display.showOutside = true;
+        if (q.get('display')) w.document.querySelector('.tabs button[data-tab=reports]').click();
+        // diva=n:21123;p1:10000 fills the validation panel; match=1 presses "Match".
+        var doc = w.document;
+        if (q.get('sample')) { doc.getElementById('report-select').value = st.samples[+q.get('sample')].id; doc.getElementById('report-select').dispatchEvent(new w.Event('change')); }
+        if (q.get('display')) { st.currentId = st.currentId; w.FACS.app.rerender(); }
+        (q.get('diva') || '').split(';').filter(Boolean).forEach(function (kv) {
+          var p = kv.split(':'), keys = ['n', 'p1', 'fscAll', 'fscP1', 'sscAll', 'sscP1'];
+          var inp = doc.querySelectorAll('.diva-grid input')[keys.indexOf(p[0])];
+          inp.value = p[1]; inp.dispatchEvent(new w.Event('change'));
+        });
+        if (q.get('match')) {
+          var mb = Array.prototype.filter.call(doc.querySelectorAll('.gate-box button'), function (b) { return b.textContent === 'Match'; })[0];
+          mb.click();
+        }
+        if (q.get('by')) st.cmp.by = q.get('by'); // by=groups: overlay groups in the comparison
+        if (q.get('tab')) w.document.querySelector('.tabs button[data-tab=' + q.get('tab') + ']').click();
+        out('samples: ' + st.samples.map(function (s) { return s.name + (s.role ? '[' + s.role + ']' : '') + ' P1=' + (s.result ? s.result.nP1 : s.error); }).join(' | '));
+        out('messages: ' + w.document.getElementById('load-messages').textContent);
+        out('report text: ' + w.document.getElementById('report').querySelector('.analysis').textContent.slice(0, 400));
+        if (q.get('tab') === 'groups') {
+          out('group table: ' + w.document.getElementById('grp-table').textContent.replace(/\s+/g, ' ').slice(0, 1500));
+          out('group text: ' + w.document.getElementById('grp-text').textContent);
+          out('editor: ' + Array.prototype.map.call(w.document.querySelectorAll('.grp-head input'), function (i) { return i.value; }).join(' | '));
+          out('controls note: ' + w.document.getElementById('grp-controls-note').textContent);
+          out('settings: ' + w.document.getElementById('grp-settings').textContent);
+          out('control table: ' + w.document.getElementById('ctrl-table').textContent.replace(/\s+/g, ' ').slice(0, 900));
+          out('control text: ' + w.document.getElementById('ctrl-text').textContent);
+          out('chart order: ' + Array.prototype.map.call(w.document.querySelectorAll('#chart-order .ord-name'), function (i) { return i.textContent; }).join(' | '));
+          out('chart text: ' + w.document.getElementById('chart-text').textContent);
+        }
+        // alltabs=1: visit every tab, then every Compare-plasmids setting combination and both lab-report modes; any exception is reported.
+        if (q.get('alltabs')) {
+          var errs = [], runs = 0;
+          function tryIt(label, fn) { runs++; try { fn(); } catch (e) { errs.push(label + ': ' + e.message); } }
+          ['reports', 'compare', 'groups', 'files', 'groups'].forEach(function (t) { tryIt('tab ' + t, function () { w.document.querySelector('.tabs button[data-tab=' + t + ']').click(); }); });
+          ['both', 'green', 'red'].forEach(function (chn) { ['log', 'lin'].forEach(function (sc) { ['none', 'neg', 'ref'].forEach(function (nm) { ['sd', 'sem'].forEach(function (er) {
+            tryIt('chart ' + [chn, sc, nm, er].join('/'), function () { Object.assign(st.chart, { channel: chn, scale: sc, norm: nm, err: er }); w.FACS.app.rerender(); });
+          }); }); }); });
+          ['median', 'gmean', 'mean'].forEach(function (mt) { ['all', 'own'].forEach(function (bg) {
+            tryIt('metric ' + mt + '/' + bg, function () { st.grp.metric = mt; st.grp.bg = bg; w.FACS.app.rerender(); });
+          }); });
+          ['single', 'compare'].forEach(function (md) { ['red', 'green', 'both'].forEach(function (chn) { [false, true].forEach(function (nz) {
+            tryIt('lab ' + md + '/' + chn + '/' + nz, function () { st.lab.mode = md; st.lab.cmp.channel = chn; st.lab.cmp.normalize = nz; w.FACS.app.rerender(); });
+          }); }); });
+          // every group hidden from the chart, then all shown again
+          tryIt('all hidden', function () { st.groups.forEach(function (g) { st.chart.hidden[g.id] = true; }); w.FACS.app.rerender(); });
+          tryIt('all shown', function () { st.chart.hidden = {}; Object.assign(st.chart, { channel: 'both', scale: 'log', norm: 'none', err: 'sd' }); st.grp.metric = 'median'; st.grp.bg = 'all'; w.FACS.app.rerender(); });
+          ['reports', 'compare', 'groups', 'files'].forEach(function (t) { tryIt('tab again ' + t, function () { w.document.querySelector('.tabs button[data-tab=' + t + ']').click(); }); });
+          out('alltabs: ' + runs + ' renders, ' + errs.length + ' errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
+          out('chart notes: ' + Array.prototype.map.call(w.document.querySelectorAll('#tab-groups canvas'), function (cv) { return cv.getAttribute('aria-label'); }).length + ' canvases in Groups tab');
+        }
+        // lab=compare[,both][,norm]: switch the lab report to "Compare groups"
+        if (q.get('lab')) {
+          var lo = q.get('lab').split(',');
+          st.lab.mode = lo[0];
+          if (lo.indexOf('both') >= 0) st.lab.cmp.channel = 'both';
+          if (lo.indexOf('green') >= 0) st.lab.cmp.channel = 'green';
+          if (lo.indexOf('norm') >= 0) st.lab.cmp.normalize = true;
+          w.FACS.app.rerender();
+          out('lab compare groups: ' + w.document.getElementById('lab-cmp-groups').textContent);
+          out('lab figs: ' + w.document.querySelectorAll('#lab-fig canvas').length);
+        }
+        if (q.get('tab') === 'groups') {
+          out('lab report groups: ' + Array.prototype.map.call(w.document.querySelectorAll('#lab-group option'), function (o) { return o.value; }).join(' | '));
+          out('lab report: ' + w.document.getElementById('lab-text').textContent.slice(0, 2500));
+          out('lab fig canvases: ' + w.document.querySelectorAll('#lab-fig canvas').length);
+        }
+        if (q.get('tab') === 'compare') out('compare text: ' + w.document.getElementById('cmp-text').textContent);
+        // Exercise the SVG export path for every figure on the current report.
+        var E = w.FACS.exporter;
+        var svgLens = [];
+        st.samples.forEach(function (s) { if (s.result) svgLens.push(s.name + ':' + Math.round(E.figureSVGString({ width: 360, height: 310, draw: function (r) { return w.FACS.plots.dotPlot(r, { title: 't', x: { col: s.fcs.data[0], axis: w.FACS.plots.LIN_AXIS('FSC-A') }, y: { col: s.fcs.data[3], axis: w.FACS.plots.LIN_AXIS('SSC-A') }, classes: s.result.classes }); } }).length / 1024) + 'kB'); });
+        out('svg sizes: ' + svgLens.join(' '));
+        // Full report (all samples + comparison) as HTML.
+        var html = E.reportHTML('t', 's', [{ title: 'x', figures: [], paragraphs: ['p'] }]);
+        out('report html ok: ' + (html.indexOf('<section>') > 0));
+        if (q.get('print')) { frame.removeAttribute('src'); frame.srcdoc = w.FACS.app.reportHTML(); }
+        // Drag the P1 upper bound on the SSC-W histogram of the current report 20 px to the right.
+        if (q.get('drag')) {
+          var cur = st.samples.filter(function (s) { return s.id === st.currentId; })[0];
+          var before = cur.p1.hi, nP1 = cur.result.nP1;
+          var cv = w.document.querySelectorAll('#report canvas')[1], rect = cv.getBoundingClientRect();
+          var xs = w.FACS.plots.makeScale(w.FACS.plots.LIN_AXIS('SSC-W'), w.FACS.plots.MARGIN.l, 360 - w.FACS.plots.MARGIN.r);
+          var px = xs(before), py = 150;
+          function pe(type, x) { cv.dispatchEvent(new w.PointerEvent(type, { clientX: rect.left + x, clientY: rect.top + py, pointerId: 1, bubbles: true })); }
+          try { pe('pointerdown', px); } catch (e) {}
+          pe('pointermove', px + 20); pe('pointerup', px + 20);
+          setTimeout(function () {
+            out('drag P1 hi: ' + before + ' -> ' + cur.p1.hi + ', P1 events ' + nP1 + ' -> ' + cur.result.nP1);
+            try {
+            var thrBefore = cur.result.thresholds.green;
+            var cg = w.document.querySelectorAll('#report canvas')[2], rg = cg.getBoundingClientRect();
+            var xl = w.FACS.plots.makeScale(w.FACS.plots.LOG_AXIS('GFP'), w.FACS.plots.MARGIN.l, 360 - w.FACS.plots.MARGIN.r);
+            function pg(type, x) { cg.dispatchEvent(new w.PointerEvent(type, { clientX: rg.left + x, clientY: rg.top + 150, pointerId: 2, bubbles: true })); }
+            var gx = xl(thrBefore);
+            try { pg('pointerdown', gx); } catch (e) {}
+            pg('pointermove', gx + 30); pg('pointerup', gx + 30);
+            setTimeout(function () {
+              out('drag GFP threshold: ' + Math.round(thrBefore) + ' -> ' + Math.round(cur.result.thresholds.green) + ' (mode ' + st.thr.mode + '), GFP+ only ' + cur.result.pct.green.toFixed(1) + '%');
+              out('DRAG DONE');
+            }, 300);
+            } catch (e) { out('DRAG ERROR: ' + e.message + '\n' + e.stack); }
+          }, 300);
+        }
+        setTimeout(function () {
+          var cur = st.samples.filter(function (x) { return x.id === st.currentId; })[0];
+          if (cur && cur.result) out('current: ' + cur.name + ' P1 ' + cur.p1.lo.toFixed(1) + '–' + cur.p1.hi.toFixed(1) + ' = ' + cur.result.nP1 + ' (' + cur.result.p1Pct.toFixed(1) + '%)');
+          var vb = doc.querySelector('.validation');
+          if (vb) out('validation: ' + vb.textContent.replace(/\s+/g, ' ').slice(0, 600));
+          var gb = doc.querySelector('.gate-box');
+          if (gb) out('gate box: ' + gb.textContent.replace(/\s+/g, ' '));
+          if (q.get('fit')) {
+            // fit=1 presses "Fit" (shared gate to the stopping count) in the gate box of the current report.
+            var fb = Array.prototype.filter.call(doc.querySelectorAll('.gate-box button'), function (b) { return b.textContent === 'Fit'; })[0];
+            if (fb) fb.click(); else out('no Fit button');
+          }
+          setTimeout(function () {
+            out('P1 after: ' + st.samples.map(function (x) { return x.name + (x.role ? '[' + x.role + ']' : '') + ' ' + (x.result ? x.result.nP1 : '-'); }).join(' | '));
+            out('shared gate: ' + (st.samples.filter(function (x) { return x.role === 'gate'; })[0] || { p1: {} }).p1.lo + '–' + (st.samples.filter(function (x) { return x.role === 'gate'; })[0] || { p1: {} }).p1.hi);
+            var gb2 = doc.querySelector('.gate-box');
+            if (gb2) out('gate box after: ' + gb2.textContent.replace(/\s+/g, ' '));
+            out('groups editor: ' + Array.prototype.map.call(doc.querySelectorAll('.grp-head input'), function (i) { return i.value; }).join(' | '));
+            out('FIT DONE');
+            if (q.get('session')) {
+              // A few manual edits that must survive: renamed group, hidden bar, manual percentile, FACSDiva value, metric.
+              st.groups.filter(function (g) { return !g.control; })[0].name = 'Plasmid A';
+              st.chart.hidden[st.groups[st.groups.length - 1].id] = true;
+              st.thr.percentile = 99.5; st.grp.metric = 'gmean'; st.samples[1].diva = { p1: 10000 };
+              w.FACS.app.rerender();
+              savedSession = w.FACS.app.sessionData();
+              out('saved session: ' + JSON.stringify(savedSession).length + ' bytes, ' + savedSession.groups.length + ' groups, gateFit ' + !!savedSession.gateFit);
+              frame.src = '../index.html?r=2';
+            }
+          }, 1500);
+          if (q.get('scroll')) scrollTo(q.get('scroll'));
+          out('LATE DONE');
+        }, 500);
+        out('DONE');
+      } catch (e) { out('TEST ERROR: ' + e.message + '\n' + e.stack); }
+    }
+  });
+});
+</script>
+</body></html>
