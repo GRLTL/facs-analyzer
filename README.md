@@ -32,6 +32,12 @@ and open <http://localhost:8000>.
 
 ## Use
 
+The sidebar follows the workflow: **1 Load files → 2 Samples → 3 Settings**. The sample list is grouped by role (P1 gate
+reference, blanks, control strains, samples); sections can be collapsed and, with many files, the list can be filtered by
+name. Settings (thresholds, gates, channels) are collapsible. The main area has five tabs: **Sample reports**, **Compare
+samples**, **Plasmid groups** (bar chart first, then group statistics, control strains and — collapsed — the group
+editor), **Lab report** and **Files & metadata**. Bar charts fit the window width so every group stays visible.
+
 1. Drag `.fcs` files onto the drop area (or **Choose files**). Unreadable files are listed with the reason.
    Check the parsed channels and keywords under **Files & metadata**.
 2. In the sample list, mark the **Negative control / blank** and any **Positive controls**. Tubes named *BY4741*,
@@ -98,7 +104,7 @@ and open <http://localhost:8000>.
    ratios, groups overlapping within the error, where each plasmid lies among the control strains, groups at
    background, the control order check and the settings check — without significance claims (n = 2).
    In **Compare samples**, *Overlay: Groups* draws each group in one colour (replicate 1 solid, 2 dashed).
-13. **Lab report: results and discussion** (`js/labreport.js`, end of the Plasmid groups tab): choose a plasmid group
+13. **Lab report** tab (`js/labreport.js`): in *Single group vs controls* mode choose a plasmid group
    and get a draft Results + Discussion in lab-report style, with a figure of the group next to the blanks and control
    strains. Optional inputs: construct, expected reporter (green / red / both / none) and expected localization;
    they are stored per group and in the session file. The text is written by fixed rules from the numbers (no AI

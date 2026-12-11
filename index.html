@@ -24,6 +24,7 @@
 <div class="layout">
   <aside class="side">
     <section class="panel">
+      <h2><span class="step">1</span>Load files</h2>
       <div id="dropzone" class="dropzone" tabindex="0">
         <strong>Drop .fcs files here</strong>
         <span class="muted">FCS 2.0 / 3.0 / 3.1 · several at once · add a saved session (.json) to continue</span>
@@ -33,48 +34,57 @@
     </section>
 
     <section class="panel">
-      <h2>Samples</h2>
+      <h2><span class="step">2</span>Samples <span class="count" id="samples-count"></span></h2>
       <p class="hint" id="samples-hint">No files loaded yet.</p>
-      <div id="sample-list"></div>
+      <input id="sample-filter" type="search" placeholder="Filter samples…" hidden>
+      <div id="sample-list" class="sample-list"></div>
     </section>
 
     <section class="panel" id="settings">
-      <h2>Fluorescence channels</h2>
-      <div class="grid2">
-        <label>Green protein channel<select id="ch-green"></select></label>
-        <label>Name<input id="name-green" type="text" value="GFP"></label>
-        <label>Red protein channel<select id="ch-red"></select></label>
-        <label>Name<input id="name-red" type="text" value="RFP"></label>
-      </div>
+      <h2><span class="step">3</span>Settings</h2>
+      <details class="setting" id="set-thr" open>
+        <summary>Positive thresholds</summary>
+        <div class="radios">
+          <label><input type="radio" name="thr-mode" value="control" checked> From negative control,
+            <input id="thr-pct" type="number" min="50" max="99.99" step="0.1" value="99" class="num-s"> th percentile</label>
+          <label><input type="radio" name="thr-mode" value="manual"> Manual (sliders or drag the dashed lines)</label>
+        </div>
+        <div class="thr-row">
+          <span id="thr-green-label">GFP</span>
+          <input id="thr-green-slider" type="range" min="0" max="1000" step="1">
+          <input id="thr-green" type="number" min="1" step="1" class="num">
+        </div>
+        <div class="thr-row">
+          <span id="thr-red-label">RFP</span>
+          <input id="thr-red-slider" type="range" min="0" max="1000" step="1">
+          <input id="thr-red" type="number" min="1" step="1" class="num">
+        </div>
+        <p class="hint" id="thr-source"></p>
+      </details>
 
-      <h2>Positive thresholds</h2>
-      <div class="radios">
-        <label><input type="radio" name="thr-mode" value="control" checked> From negative control,
-          <input id="thr-pct" type="number" min="50" max="99.99" step="0.1" value="99" class="num-s"> th percentile</label>
-        <label><input type="radio" name="thr-mode" value="manual"> Manual (sliders or drag the dashed lines)</label>
-      </div>
-      <div class="thr-row">
-        <span id="thr-green-label">GFP</span>
-        <input id="thr-green-slider" type="range" min="0" max="1000" step="1">
-        <input id="thr-green" type="number" min="1" step="1" class="num">
-      </div>
-      <div class="thr-row">
-        <span id="thr-red-label">RFP</span>
-        <input id="thr-red-slider" type="range" min="0" max="1000" step="1">
-        <input id="thr-red" type="number" min="1" step="1" class="num">
-      </div>
-      <p class="hint" id="thr-source"></p>
+      <details class="setting" id="set-gates">
+        <summary>Gates</summary>
+        <p class="hint">P1 is set automatically on the SSC-W singlet peak (or shared from the P1 gate reference). Change it on a
+          report: drag the bracket ends or type values.</p>
+        <button id="btn-auto-all">Re-run automatic P1</button>
+        <label class="check" style="margin-top:10px"><input id="cell-on" type="checkbox"> FSC/SSC cell gate (removes debris before P1)</label>
+        <div class="grid2" id="cell-fields">
+          <label>FSC-A min<input id="cell-fscMin" type="number" step="1000" class="num"></label>
+          <label>FSC-A max<input id="cell-fscMax" type="number" step="1000" class="num"></label>
+          <label>SSC-A min<input id="cell-sscMin" type="number" step="1000" class="num"></label>
+          <label>SSC-A max<input id="cell-sscMax" type="number" step="1000" class="num"></label>
+        </div>
+      </details>
 
-      <h2>Gates</h2>
-      <label class="check"><input id="cell-on" type="checkbox"> FSC/SSC cell gate (removes debris before P1)</label>
-      <div class="grid2" id="cell-fields">
-        <label>FSC-A min<input id="cell-fscMin" type="number" step="1000" class="num"></label>
-        <label>FSC-A max<input id="cell-fscMax" type="number" step="1000" class="num"></label>
-        <label>SSC-A min<input id="cell-sscMin" type="number" step="1000" class="num"></label>
-        <label>SSC-A max<input id="cell-sscMax" type="number" step="1000" class="num"></label>
-      </div>
-      <p class="hint">P1 is set automatically on the SSC-W singlet peak for each sample. Change it on the report (drag the bracket ends or type values).</p>
-      <button id="btn-auto-all">Re-run automatic P1 for all samples</button>
+      <details class="setting" id="set-channels">
+        <summary>Fluorescence channels</summary>
+        <div class="grid2">
+          <label>Green protein channel<select id="ch-green"></select></label>
+          <label>Name<input id="name-green" type="text" value="GFP"></label>
+          <label>Red protein channel<select id="ch-red"></select></label>
+          <label>Name<input id="name-red" type="text" value="RFP"></label>
+        </div>
+      </details>
     </section>
   </aside>
 
@@ -83,6 +93,7 @@
       <button role="tab" data-tab="reports" class="active">Sample reports</button>
       <button role="tab" data-tab="compare">Compare samples</button>
       <button role="tab" data-tab="groups">Plasmid groups</button>
+      <button role="tab" data-tab="lab">Lab report</button>
       <button role="tab" data-tab="files">Files &amp; metadata</button>
     </nav>
 
@@ -116,77 +127,90 @@
     <div id="tab-groups" class="tab">
       <div class="empty" id="groups-empty">Load .fcs files to group replicates.</div>
       <div id="groups" hidden>
-        <div class="controls">
+        <div class="toolbar">
           <label>Intensity metric<select id="grp-metric">
             <option value="median">Median</option><option value="gmean">Geometric mean</option><option value="mean">Mean</option>
           </select></label>
           <label>Background control<select id="grp-bg"></select></label>
           <label class="check"><input type="checkbox" id="grp-pct"> Show % positive per class</label>
-          <button id="btn-grp-suggest" title="Rebuild all groups from the tube names (discards manual changes)">Suggest groups from names</button>
-          <button id="btn-grp-new">New group</button>
+          <span class="spacer"></span>
           <button id="btn-grp-csv">Groups CSV</button>
         </div>
-        <p class="hint">Each replicate is one tube; its intensity is the chosen metric of its P1 events. The group value is the mean of
-          the replicate values (events are never pooled), with SD (n − 1), SEM = SD/√n and CV = SD/mean. Suggested groups are the tube
-          name without a trailing “-number” (G4 #1-1 and G4 #1-2 → G4 #1).</p>
         <div id="grp-settings"></div>
-        <div id="grp-editor" class="grp-editor"></div>
-        <p class="hint" id="grp-controls-note"></p>
-        <h3>Group statistics</h3>
-        <div class="table-wrap"><table id="grp-table" class="data"></table></div>
-        <h3>Written summary</h3>
-        <div id="grp-text" class="analysis"></div>
 
-        <h3>Control strains</h3>
-        <p class="hint">Endogenously tagged genes, one tube each (n = 1). Matched by gene + fluorophore in the tube or file name,
-          ignoring case and separators. Expected order within a localization: high → low.</p>
-        <div class="table-wrap"><table id="ctrl-table" class="data"></table></div>
-        <div id="ctrl-text" class="analysis"></div>
-
-        <h3>Compare plasmids</h3>
-        <div class="controls">
-          <label>Channel<select id="ch-channel"><option value="both">Both (side by side)</option><option value="green">GFP</option><option value="red">RFP</option></select></label>
-          <label>Error bars<select id="ch-err"><option value="sd">SD</option><option value="sem">SEM</option></select></label>
-          <label>Y axis<select id="ch-scale"><option value="lin">Linear</option><option value="log">Log</option></select></label>
-          <label>Values<select id="ch-norm"><option value="none">Intensity</option><option value="neg">Fold vs negative control</option><option value="ref">Relative to a reference group</option></select></label>
-          <label id="ch-ref-wrap">Reference<select id="ch-ref"></select></label>
-          <label class="check"><input type="checkbox" id="ch-dots" checked> Replicate dots</label>
-        </div>
-        <div class="chart-layout">
-          <div id="chart-fig"></div>
-          <div class="chart-order">
-            <div class="hint">Shown groups and order — drag plasmids (or use ↑ ↓). Controls stay at the left.</div>
-            <ul id="chart-order"></ul>
-          </div>
-        </div>
-        <h3>Written comparison</h3>
-        <div id="chart-text" class="analysis"></div>
-
-        <h3>Lab report: results and discussion</h3>
-        <p class="hint">Choose a plasmid group to get a Results and Discussion draft written from its numbers, the background and the
-          control strains. The text follows fixed rules (nothing is sent anywhere). Check it and add what only you know: the construct,
-          the expected reporter and localization.</p>
-        <div class="empty" id="lab-empty" hidden>No plasmid groups yet.</div>
-        <div id="lab">
+        <section class="section">
+          <h3>Compare plasmids</h3>
           <div class="controls">
-            <span class="radios lab-mode"><label class="check"><input type="radio" name="lab-mode" value="single" checked> Single group vs controls</label>
-              <label class="check"><input type="radio" name="lab-mode" value="compare"> Compare groups</label></span>
+            <label>Channel<select id="ch-channel"><option value="both">Both (side by side)</option><option value="green">GFP</option><option value="red">RFP</option></select></label>
+            <label>Error bars<select id="ch-err"><option value="sd">SD</option><option value="sem">SEM</option></select></label>
+            <label>Y axis<select id="ch-scale"><option value="lin">Linear</option><option value="log">Log</option></select></label>
+            <label>Values<select id="ch-norm"><option value="none">Intensity</option><option value="neg">Fold vs negative control</option><option value="ref">Relative to a reference group</option></select></label>
+            <label id="ch-ref-wrap">Reference<select id="ch-ref"></select></label>
+            <label class="check"><input type="checkbox" id="ch-dots" checked> Replicate dots</label>
           </div>
-          <div id="lab-compare" hidden>
-            <div class="controls">
-              <label>Channel<select id="lab-cmp-channel"><option value="red">RFP</option><option value="green">GFP</option><option value="both">Both</option></select></label>
-              <label class="check"><input type="checkbox" id="lab-cmp-norm"> Normalize synP to its own group's TEF</label>
+          <div class="chart-layout">
+            <div id="chart-fig"></div>
+            <div class="chart-order">
+              <div class="hint">Shown groups and order — drag plasmids (or use ↑ ↓). Controls stay at the left.</div>
+              <ul id="chart-order"></ul>
             </div>
-            <div class="controls lab-map">
-              <span class="hint">Groups named by tube number get their construct from:</span>
-              <label>#1<input id="lab-map-1" type="text" size="9"></label><label>#2<input id="lab-map-2" type="text" size="9"></label>
-              <label>#3<input id="lab-map-3" type="text" size="9"></label><label>#4<input id="lab-map-4" type="text" size="9"></label>
-              <button id="lab-map-rename" title="Rename the groups, e.g. G1 #3 → G1 synP-RFP">Rename groups to constructs</button>
-            </div>
-            <div class="hint">Plasmid groups in the report (default: those shown in Compare plasmids). Metric, error bars and reference are taken from Compare plasmids.</div>
-            <div id="lab-cmp-groups" class="lab-groups"></div>
           </div>
-          <div id="lab-single" class="controls">
+          <details class="subsection" open>
+            <summary>Written comparison</summary>
+            <div id="chart-text" class="analysis"></div>
+          </details>
+        </section>
+
+        <section class="section">
+          <h3>Group statistics</h3>
+          <p class="hint">Each replicate is one tube; its intensity is the chosen metric of its P1 events. The group value is the mean of
+            the replicate values (events are never pooled), with SD (n − 1), SEM = SD/√n and CV = SD/mean.</p>
+          <div class="table-wrap"><table id="grp-table" class="data"></table></div>
+          <details class="subsection">
+            <summary>Written summary</summary>
+            <div id="grp-text" class="analysis"></div>
+          </details>
+        </section>
+
+        <section class="section">
+          <h3>Control strains</h3>
+          <p class="hint">Endogenously tagged genes, one tube each (n = 1). Matched by gene + fluorophore in the tube or file name,
+            ignoring case and separators. Expected order within a localization: high → low.</p>
+          <div class="table-wrap"><table id="ctrl-table" class="data"></table></div>
+          <div id="ctrl-text" class="analysis"></div>
+        </section>
+
+        <details class="section" id="grp-editor-box">
+          <summary><h3>Edit groups <span class="count" id="grp-editor-count"></span></h3></summary>
+          <p class="hint">Suggested groups are the tube name without a trailing “-number” (G4 #1-1 and G4 #1-2 → G4 #1). Rename groups,
+            move samples between groups, or add samples.</p>
+          <div class="controls">
+            <button id="btn-grp-suggest" title="Rebuild all groups from the tube names (discards manual changes)">Suggest groups from names</button>
+            <button id="btn-grp-new">New group</button>
+          </div>
+          <div id="grp-editor" class="grp-editor"></div>
+          <p class="hint" id="grp-controls-note"></p>
+        </details>
+      </div>
+    </div>
+
+    <div id="tab-lab" class="tab">
+      <div class="empty" id="lab-empty">Load .fcs files and group replicates to write a lab report.</div>
+      <div id="lab" hidden>
+        <div class="toolbar">
+          <div class="segmented" role="radiogroup" aria-label="Report">
+            <label><input type="radio" name="lab-mode" value="single" checked><span>Single group vs controls</span></label>
+            <label><input type="radio" name="lab-mode" value="compare"><span>Compare groups</span></label>
+          </div>
+          <span class="spacer"></span>
+          <button id="lab-copy">Copy text</button>
+          <button id="lab-download">Download (HTML)</button>
+        </div>
+        <p class="hint">A Results and Discussion draft written from the numbers, the background and the control strains by fixed rules
+          (nothing is sent anywhere). Check it and add what only you know.</p>
+
+        <section class="section" id="lab-single">
+          <div class="controls">
             <label>Plasmid group<select id="lab-group"></select></label>
             <label>Construct (optional)<input id="lab-construct" type="text" placeholder="e.g. pRS416-pTDH3-mNG" size="26"></label>
             <label>Expected reporter<select id="lab-expected">
@@ -196,13 +220,27 @@
               <option value="">Not specified</option><option value="cytoplasm">Cytoplasm</option><option value="nucleus">Nucleus</option>
               <option value="plasma membrane">Plasma membrane</option><option value="mitochondria">Mitochondria</option><option value="ER">ER</option></select></label>
           </div>
+        </section>
+
+        <section class="section" id="lab-compare" hidden>
           <div class="controls">
-            <button id="lab-copy">Copy text</button>
-            <button id="lab-download">Download (HTML)</button>
+            <label>Channel<select id="lab-cmp-channel"><option value="red">RFP</option><option value="green">GFP</option><option value="both">Both</option></select></label>
+            <label class="check"><input type="checkbox" id="lab-cmp-norm"> Normalize synP to its own group's TEF</label>
           </div>
-          <div id="lab-fig"></div>
-          <div id="lab-text" class="analysis"></div>
-        </div>
+          <div class="sub-label">Plasmid groups in the report <span class="hint">(default: those shown in Compare plasmids; metric, error bars and reference also come from there)</span></div>
+          <div id="lab-cmp-groups" class="lab-groups"></div>
+          <details class="subsection">
+            <summary>Construct names for groups named by tube number</summary>
+            <div class="controls lab-map">
+              <label>#1<input id="lab-map-1" type="text" size="9"></label><label>#2<input id="lab-map-2" type="text" size="9"></label>
+              <label>#3<input id="lab-map-3" type="text" size="9"></label><label>#4<input id="lab-map-4" type="text" size="9"></label>
+              <button id="lab-map-rename" title="Rename the groups, e.g. G1 #3 → G1 synP-RFP">Rename groups to constructs</button>
+            </div>
+          </details>
+        </section>
+
+        <div id="lab-fig" class="figs-col"></div>
+        <article id="lab-text" class="analysis report-text"></article>
       </div>
     </div>
 

@@ -562,7 +562,7 @@ var FACS = (typeof FACS !== 'undefined') ? FACS : {};
         }
         hits.push({ x: bx, y: y1, w: bw, h: y0 - y1, row: { group: g, bar: b } });
       });
-      r.text(truncate(g.name, 20), cx, y0 + 10, { size: 10, align: 'right', rotate: -40, color: ctrl ? P.INK.muted : P.INK.text });
+      r.text(truncate(g.name, 20), cx, y0 + 10, { size: slot < 30 ? 9 : 10, align: 'right', rotate: slot < 30 ? -55 : -40, color: ctrl ? P.INK.muted : P.INK.text });
     });
     if (nCtrl > 0 && nCtrl < groups.length) {
       var xs = x0 + slot * nCtrl;

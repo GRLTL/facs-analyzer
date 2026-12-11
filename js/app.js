@@ -501,21 +501,43 @@
   }
 
   // ================= rendering: sample list & settings =================
+  // Sample list, grouped by role (gate reference, blanks, control strains, samples); each section can be collapsed and
+  // the list filtered by name. Rows carry data-id so they can be found independently of their position.
+  var SAMPLE_SECTIONS = [['gate', 'P1 gate reference'], ['neg', 'Negative controls (blanks)'], ['pos', 'Control strains / positive controls'], ['', 'Samples']];
+  var ui = { collapsed: {}, filter: '' };
   function renderSampleList() {
     var box = $('sample-list');
     box.innerHTML = '';
-    var negs = negControls();
-    $('samples-hint').textContent = state.samples.length ? 'Tick samples to include them in the comparison. Mark a negative control (blank) for each strain background' +
-      (negs.length > 1 ? ' and choose which one each sample is compared with (“vs”).' : '.') : 'No files loaded yet.';
+    var negs = negControls(), any = state.samples.length > 0;
+    $('samples-count').textContent = any ? '(' + state.samples.length + ')' : '';
+    $('sample-filter').hidden = state.samples.length < 8;
+    $('dropzone').classList.toggle('compact', any);
+    $('samples-hint').textContent = any ? 'Tick = include in comparisons · Role sets blanks and controls' + (negs.length > 1 ? ' · “vs” = the blank a sample is compared with' : '') +
+      ' · Ref = reference for fold change.' : 'No files loaded yet.';
+    var q = ui.filter.toLowerCase(), sections = {};
+    SAMPLE_SECTIONS.forEach(function (sec) {
+      var list = state.samples.filter(function (s) { return (s.role || '') === sec[0]; });
+      if (!list.length) return;
+      var shown = list.filter(function (s) { return !q || (s.name + ' ' + s.fcs.fileName).toLowerCase().indexOf(q) >= 0; });
+      var d = el('details', { class: 'sample-sec' });
+      d.open = !ui.collapsed[sec[0]] || !!q;
+      d.addEventListener('toggle', function () { if (!q) ui.collapsed[sec[0]] = !d.open; });
+      d.appendChild(el('summary', null, [sec[1] + ' ', el('span', { class: 'count', text: q ? shown.length + ' of ' + list.length : String(list.length) })]));
+      if (!shown.length) d.hidden = true;
+      sections[sec[0]] = { box: d, shown: shown };
+      box.appendChild(d);
+    });
     state.samples.forEach(function (s) {
-      var nameInput = el('input', { type: 'text', value: s.name, title: 'Sample name (used in titles and tables)' });
+      var sec = sections[s.role || ''];
+      if (!sec || sec.shown.indexOf(s) < 0) return;
+      var nameInput = el('input', { type: 'text', value: s.name, title: s.name + ' — ' + s.fcs.fileName + ', ' + F.int(s.fcs.eventCount) + ' events. Click to rename.' });
       nameInput.addEventListener('change', function () { s.name = nameInput.value.trim() || s.name; recompute(); renderAll(); });
       var inc = el('input', { type: 'checkbox', title: 'Include in comparison' });
       inc.checked = s.include;
       inc.addEventListener('change', function () { s.include = inc.checked; buildComparison(); renderAll(); });
-      var role = el('select', { title: 'Role' }, [
-        el('option', { value: '', text: 'Sample' }), el('option', { value: 'neg', text: 'Negative control / blank' }), el('option', { value: 'pos', text: 'Positive control' }),
-        el('option', { value: 'gate', text: 'P1 gate reference' })
+      var role = el('select', { class: 'role', title: 'Role' }, [
+        el('option', { value: '', text: 'Sample' }), el('option', { value: 'neg', text: 'Blank', title: 'Negative control / blank' }), el('option', { value: 'pos', text: 'Pos. control', title: 'Positive control (e.g. a tagged control strain)' }),
+        el('option', { value: 'gate', text: 'P1 gate ref.', title: 'The tube the shared P1 gate is drawn on' })
       ]);
       role.value = s.role;
       role.addEventListener('change', function () {
@@ -541,7 +563,7 @@
         state.refId = state.refId === s.id ? null : s.id; // click again to clear
         buildComparison(); renderAll();
       });
-      var remove = el('button', { class: 'small', text: '×', title: 'Remove sample', onclick: function () {
+      var remove = el('button', { class: 'small icon', text: '×', title: 'Remove sample', 'aria-label': 'Remove ' + s.name, onclick: function () {
         state.samples = state.samples.filter(function (o) { return o !== s; });
         removeFromGroups(s.id);
         if (s.role === 'gate') { state.gateFit = null; state.samples.forEach(autoP1); } // back to per-tube gates
@@ -550,7 +572,7 @@
         recompute(); renderAll(true);
       } });
       var ctrlSel = null;
-      if (s.role !== 'neg' && negs.length > 1) {
+      if (s.role !== 'neg' && s.role !== 'gate' && negs.length > 1) {
         ctrlSel = el('select', { class: 'ctrl', title: 'Negative control (blank) this sample is compared with: thresholds and fold change' },
           negs.map(function (n) { return el('option', { value: n.id, text: 'vs ' + n.name }); }));
         ctrlSel.value = controlOf(s).id;
@@ -559,15 +581,12 @@
       var badges = [];
       if (s.error) badges.push(el('span', { class: 'badge warn', text: 'error', title: s.error }));
       else if (s.result && s.result.text.flags.length) badges.push(el('span', { class: 'badge warn', text: s.result.text.flags.length + ' QC', title: s.result.text.flags.join('\n') }));
-      var row = el('div', { class: 'sample' + (s.id === state.currentId ? ' current' : '') }, [
-        el('div', { class: 'row1' }, [inc, nameInput, remove]),
-        el('div', { class: 'row2' }, [role, el('label', { class: 'check' }, [ref, 'Reference']),
-          el('span', { text: F.int(s.fcs.eventCount) + ' events' }),
-          el('a', { href: '#', text: 'report', onclick: function (e) { e.preventDefault(); state.currentId = s.id; switchTab('reports'); renderAll(true); } })
-        ].concat(badges)),
-        ctrlSel ? el('div', { class: 'row3' }, [ctrlSel]) : null
+      var open = el('button', { class: 'small', text: 'Report', title: 'Show the report of ' + s.name, onclick: function () { state.currentId = s.id; switchTab('reports'); renderAll(true); } });
+      var row = el('div', { class: 'sample' + (s.id === state.currentId ? ' current' : ''), 'data-id': s.id }, [
+        el('div', { class: 'row1' }, [inc, nameInput].concat(badges, [open, remove])),
+        el('div', { class: 'row2' }, [role, ctrlSel, el('label', { class: 'check', title: 'Reference sample for relative fold change' }, [ref, 'Ref'])])
       ]);
-      box.appendChild(row);
+      sec.box.appendChild(row);
     });
   }
 
@@ -971,7 +990,8 @@
     $('grp-settings').innerHTML = setText ? '<p class="' + (/^WARNING/.test(setText) ? 'msg error' : 'hint') + '">' + E.esc(setText) + '</p>' : '';
     renderControlStrains(stats);
     renderChart(stats);
-    renderLabReport(stats);
+    var plasmidGroups = state.groups.filter(function (g) { return !g.control; });
+    $('grp-editor-count').textContent = '(' + plasmidGroups.length + ' plasmid groups, ' + plasmidGroups.reduce(function (a, g) { return a + g.members.length; }, 0) + ' tubes)';
   }
 
   function settingsText(samples) {
@@ -1018,7 +1038,12 @@
     return { ctrls: ctrls, plasmids: plasmids };
   }
 
-  // opt (lab report): {plasmids: the plasmid groups to show after the controls, channels, name}
+  // Width that fits the element `box` (minus the figure frame), between 560 px and the preferred width.
+  function fitWidth(preferred, box) {
+    var avail = box ? box.clientWidth - 14 : 0;
+    return avail > 300 ? Math.max(560, Math.min(preferred, avail)) : preferred;
+  }
+  // opt: {plasmids: the plasmid groups to show after the controls (lab report), channels, name, box: element to fit into}
   function chartFigure(stats, opt) {
     opt = opt || {};
     var c = state.chart, L = state.labels, M = R.METRICS[state.grp.metric];
@@ -1030,7 +1055,9 @@
     var errName = c.err === 'sd' ? 'SD' : 'SEM';
     var what = c.norm === 'neg' ? 'Fold vs negative control' : ref ? 'Relative to ' + ref.name : M.label + ' ' + (channels.length > 1 ? 'intensity' : L[channels[0]]) + ' (P1)';
     return {
-      key: 'bars', name: (opt.name || 'groups') + '_' + (channels.length > 1 ? 'both' : L[channels[0]]) + '_' + state.grp.metric, width: Math.max(760, 70 + shown.length * (channels.length > 1 ? 52 : 38)), height: 420,
+      // Fit the chart into its box on screen (all bars visible without scrolling); never narrower than 560 px.
+      key: 'bars', name: (opt.name || 'groups') + '_' + (channels.length > 1 ? 'both' : L[channels[0]]) + '_' + state.grp.metric,
+      width: fitWidth(Math.max(760, 70 + shown.length * (channels.length > 1 ? 52 : 38)), opt.box), height: 420,
       data: data, ref: ref, errName: errName,
       draw: function (r) {
         return P.barChart(r, data, {
@@ -1053,7 +1080,7 @@
     refSel.value = c.refId;
     $('ch-ref-wrap').hidden = c.norm !== 'ref';
     renderChartOrder(stats);
-    var fig = chartFigure(stats), box = $('chart-fig');
+    var fig = chartFigure(stats, { box: $('chart-fig') }), box = $('chart-fig');
     box.innerHTML = '';
     mountFigure(box, fig, function () {}, function (geom, p) {
       if (!geom || !geom.hits) return '';
@@ -1131,7 +1158,7 @@
       labels: L, settings: { cmp: cmpSet, voltages: volts }, normalize: cm.normalize, map: cm.map });
     // Chart: same settings as Compare plasmids, selected plasmids in the chart order, named by construct.
     var shownP = inChannel.map(function (g) { var v = Object.create(g); v.name = g.chartName; return v; });
-    var figs = [chartFigure(stats, { plasmids: shownP, channels: channels, name: 'lab_compare' })];
+    var figs = [chartFigure(stats, { plasmids: shownP, channels: channels, name: 'lab_compare', box: $('lab') })];
     if (cm.normalize) {
       var data = [];
       channels.forEach(function (k) {
@@ -1169,7 +1196,7 @@
       cr.all.forEach(function (g) {
         var cb = el('input', { type: 'checkbox' });
         cb.checked = g.selected;
-        cb.addEventListener('change', function () { cm.sel[g.name] = cb.checked; renderGroups(); });
+        cb.addEventListener('change', function () { cm.sel[g.name] = cb.checked; renderLab(); });
         gl.appendChild(el('label', { class: 'check', title: g.construct ? g.construct.sg + ' · ' + g.construct.construct : 'Construct not recognised from the name' },
           [cb, g.name + (g.construct && g.construct.fromNumber ? ' (' + g.construct.construct + ')' : g.construct ? '' : ' (?)')]));
       });
@@ -1191,6 +1218,7 @@
     mountFigure(fbox, lr.fig, function () {}, function () { return ''; });
     $('lab-text').innerHTML = '<p><b>' + E.esc(lr.title) + '</b></p>' + sec('Results', lr.rep.results) + sec('Discussion', lr.rep.discussion);
   }
+  function renderLab() { renderLabReport(groupStats(state.grp.metric)); }
   function currentLabReport() {
     var stats = groupStats(state.grp.metric);
     return state.lab.mode === 'compare' ? (labReport(stats) ? compareReport(stats) : null) : labReport(stats);
@@ -1605,6 +1633,7 @@
     document.querySelectorAll('.tab').forEach(function (d) { d.classList.toggle('active', d.id === 'tab-' + t); });
     if (t === 'compare') renderCompare();
     if (t === 'groups') renderGroups();
+    if (t === 'lab') renderLab();
     if (t === 'files') renderFiles();
   }
 
@@ -1614,6 +1643,7 @@
     renderReport(rebuild);
     if (state.tab === 'compare') renderCompare();
     if (state.tab === 'groups') renderGroups();
+    if (state.tab === 'lab') renderLab();
     if (state.tab === 'files') renderFiles();
   }
 
@@ -1626,6 +1656,13 @@
     // Dropping outside the zone should not navigate away from the page.
     window.addEventListener('dragover', function (e) { e.preventDefault(); });
     window.addEventListener('drop', function (e) { e.preventDefault(); if (e.target !== dz && !dz.contains(e.target)) addFiles(e.dataTransfer.files); });
+    // Bar charts fit their box: redraw them after the window size changes.
+    var resizeTimer = null;
+    window.addEventListener('resize', function () {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () { if (state.tab === 'groups') renderGroups(); if (state.tab === 'lab') renderLab(); }, 250);
+    });
+    $('sample-filter').addEventListener('input', function () { ui.filter = this.value.trim(); renderSampleList(); });
     $('file-input').addEventListener('change', function (e) { addFiles(e.target.files); e.target.value = ''; });
 
     document.querySelectorAll('.tabs button').forEach(function (b) { b.addEventListener('click', function () { switchTab(b.getAttribute('data-tab')); }); });
@@ -1683,18 +1720,18 @@
     });
     $('btn-grp-new').addEventListener('click', function () { state.groups.push({ id: nextGroupId++, name: 'New group ' + nextGroupId, members: [] }); renderGroupEditorKeepEmpty(); });
     $('btn-grp-csv').addEventListener('click', groupsCSV);
-    $('lab-group').addEventListener('change', function () { state.lab.group = this.value; renderGroups(); });
+    $('lab-group').addEventListener('change', function () { state.lab.group = this.value; renderLab(); });
     [['lab-construct', 'construct'], ['lab-expected', 'expected'], ['lab-loc', 'loc']].forEach(function (p) {
-      $(p[0]).addEventListener('change', function () { var lr = currentLabReport(); if (lr) { lr.info[p[1]] = this.value.trim(); renderGroups(); } });
+      $(p[0]).addEventListener('change', function () { var lr = currentLabReport(); if (lr) { lr.info[p[1]] = this.value.trim(); renderLab(); } });
     });
-    document.querySelectorAll('input[name=lab-mode]').forEach(function (r) { r.addEventListener('change', function () { state.lab.mode = r.value; renderGroups(); }); });
-    $('lab-cmp-channel').addEventListener('change', function () { state.lab.cmp.channel = this.value; renderGroups(); });
-    $('lab-cmp-norm').addEventListener('change', function () { state.lab.cmp.normalize = this.checked; renderGroups(); });
-    [1, 2, 3, 4].forEach(function (i) { $('lab-map-' + i).addEventListener('change', function () { state.lab.cmp.map[i] = this.value.trim(); renderGroups(); }); });
+    document.querySelectorAll('input[name=lab-mode]').forEach(function (r) { r.addEventListener('change', function () { state.lab.mode = r.value; renderLab(); }); });
+    $('lab-cmp-channel').addEventListener('change', function () { state.lab.cmp.channel = this.value; renderLab(); });
+    $('lab-cmp-norm').addEventListener('change', function () { state.lab.cmp.normalize = this.checked; renderLab(); });
+    [1, 2, 3, 4].forEach(function (i) { $('lab-map-' + i).addEventListener('change', function () { state.lab.cmp.map[i] = this.value.trim(); renderLab(); }); });
     $('lab-map-rename').addEventListener('click', function () {
       var n = renameToConstructs();
       this.title = n + ' groups renamed';
-      renderGroups();
+      renderLab();
     });
     $('lab-copy').addEventListener('click', function () {
       var lr = currentLabReport(); if (!lr) return;
