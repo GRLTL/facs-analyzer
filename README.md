@@ -1,5 +1,7 @@
 # FACS Analyzer
 
+**Open the app: https://grltl.github.io/facs-analyzer/** — your files are analysed in your browser and never uploaded.
+
 A small browser app for BD FACSDiva `.fcs` exports (FCS 2.0/3.0/3.1), written for a yeast synthetic-biology practical
 (GFP/mNeonGreen and RFP/mScarlet reporters). It
 
