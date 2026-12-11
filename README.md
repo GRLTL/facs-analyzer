@@ -104,7 +104,14 @@ editor), **Lab report** and **Files & metadata**. Bar charts fit the window widt
    ratios, groups overlapping within the error, where each plasmid lies among the control strains, groups at
    background, the control order check and the settings check — without significance claims (n = 2).
    In **Compare samples**, *Overlay: Groups* draws each group in one colour (replicate 1 solid, 2 dashed).
-13. **Lab report** tab (`js/labreport.js`): in *Single group vs controls* mode choose a plasmid group
+13. **Ratio calculator** (Plasmid groups tab): any number of ratios numerator ÷ denominator, each side a plasmid group
+   (mean of the replicates), a control or a single tube, in GFP, RFP, GFP ÷ RFP or RFP ÷ GFP. Uses the intensity metric
+   and background control chosen for the groups; optional background subtraction first (the background SD is then
+   included). Shows the ratio ± SD or SEM propagated from both sides (r · √((e_a/a)² + (e_b/b)²)), log₂ ratio, the two
+   input values with n, and the ratio of each numerator replicate to the denominator mean. Warnings: a side at
+   background (< 2× the negative control), single tubes (no replicate error), different channels, and "n.d." when a
+   side is ≤ 0. ⇄ swaps the two sides; **Ratios CSV** exports the table; the ratios are kept in the session file.
+14. **Lab report** tab (`js/labreport.js`): in *Single group vs controls* mode choose a plasmid group
    and get a draft Results + Discussion in lab-report style, with a figure of the group next to the blanks and control
    strains. Optional inputs: construct, expected reporter (green / red / both / none) and expected localization;
    they are stored per group and in the session file. The text is written by fixed rules from the numbers (no AI
@@ -179,6 +186,7 @@ The numbers never depend on the drawing code:
 | `js/groups.js` | replicate groups: per-replicate metric, mean/SD/SEM/CV, background, fold change, chart data, written comparison |
 | `js/controls.js` | control-strain list and name matching, expected-order check, instrument-settings comparison |
 | `js/labreport.js` | rule-based Results and Discussion text for one plasmid group |
+| `js/ratio.js` | ratio of two samples/groups with propagated error, background subtraction and warnings |
 | `js/plots.js` | drawing only (one renderer for canvas/PNG and SVG) |
 | `js/export.js` | PNG / SVG / CSV / printable report |
 | `js/app.js` | user interface |
@@ -196,6 +204,7 @@ D="$PWD/.."                                                              # repli
 $JSC js/fcs-parser.js js/stats.js js/gating.js js/analysis.js js/groups.js tests/groups-check.js -- "$D/Samples_G4 #1-1_018.fcs" "$D/Samples_G4 #1-2_019.fcs" "$D/Samples_G4 BY4741_046.fcs"
 $JSC js/fcs-parser.js js/stats.js js/gating.js js/analysis.js js/groups.js js/controls.js tests/controls-check.js -- "$PWD"/../*.fcs   # strain matching, order, settings
 $JSC js/fcs-parser.js js/stats.js js/gating.js js/analysis.js js/groups.js js/controls.js js/labreport.js tests/labreport-check.js -- "$PWD"/../*.fcs   # lab-report text, every plasmid group
+$JSC js/stats.js js/analysis.js js/groups.js js/ratio.js tests/ratio-check.js   # ratio calculator (hand-checked values, edge cases)
 $JSC js/stats.js js/logicle.js js/plots.js tests/plots-edge-check.js   # axes/bar chart with 0, negative, NaN, empty groups, mean − SD < 0
 ```
 

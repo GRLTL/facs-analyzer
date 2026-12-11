@@ -260,3 +260,10 @@ details.section:not([open]) > summary h3 { margin: 0; }
 
 .controls label.check, .toolbar label.check { flex-direction: row; align-self: flex-end; padding-bottom: 6px; }
 .figs-col > div, #lab-fig > div { max-width: 100%; overflow-x: auto; }
+
+/* ratio calculator */
+.ratio-table select { font-size: 12px; max-width: 170px; }
+.ratio-table td.ratio-val { font-weight: 700; font-size: 13px; }
+.ratio-table tr.flagged td.ratio-val { color: var(--muted); }
+.ratio-table tr.has-notes td { border-bottom: 0; }
+.ratio-table tr.ratio-notes td { white-space: normal; text-align: left; color: var(--warn); font-size: 11px; padding-top: 0; border-top: 0; }

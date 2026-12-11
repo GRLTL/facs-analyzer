@@ -142,6 +142,21 @@ frame.addEventListener('load', function () {
           out('lab compare groups: ' + w.document.getElementById('lab-cmp-groups').textContent);
           out('lab figs: ' + w.document.querySelectorAll('#lab-fig canvas').length);
         }
+        // ratio=1: three ratios (G1 #3 / G1 #4 in RFP, a tube vs a group, GFP ÷ RFP within one group), then background subtraction and SEM
+        if (q.get('ratio')) {
+          var rt = function () { return Array.prototype.map.call(w.document.querySelectorAll('#ratio-table tbody tr'), function (tr) {
+            return tr.cells.length > 1 ? Array.prototype.slice.call(tr.cells, 4, 9).map(function (c) { return c.textContent; }).join(' | ') : '    ' + tr.textContent; }).join('\n  '); };
+          w.document.querySelector('.tabs button[data-tab=groups]').click();
+          st.ratio.rows = [{ num: 'g:G1 #3', den: 'g:G1 #4', ch: 'red' }, { num: 's:Samples_G4 #1-1_018.fcs', den: 'g:G4 #2', ch: 'green' }, { num: 'g:G4 #4', den: 'g:G4 #4', ch: 'red/green' },
+            { num: 'g:G1 #3', den: 'g:G2#4', ch: 'red' }];
+          w.FACS.app.rerender();
+          out('ratios:\n  ' + rt());
+          var cb = w.document.getElementById('ratio-bg'); cb.checked = true; cb.dispatchEvent(new w.Event('change'));
+          var se = w.document.getElementById('ratio-err'); se.value = 'sem'; se.dispatchEvent(new w.Event('change'));
+          out('ratios (bg-subtracted, SEM):\n  ' + rt());
+          w.document.getElementById('ratio-add').click();
+          out('ratio rows after Add: ' + w.document.querySelectorAll('#ratio-table tbody tr.ratio-row').length);
+        }
         if (q.get('tab') === 'groups') {
           out('lab report groups: ' + Array.prototype.map.call(w.document.querySelectorAll('#lab-group option'), function (o) { return o.value; }).join(' | '));
           out('lab report: ' + w.document.getElementById('lab-text').textContent.slice(0, 2500));

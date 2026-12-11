@@ -4,7 +4,7 @@
  */
 (function () {
   'use strict';
-  var G = FACS.gating, A = FACS.analysis, C = FACS.compare, P = FACS.plots, E = FACS.exporter, S = FACS.stats, F = FACS.fmt, R = FACS.groups, K = FACS.controls, LR = FACS.labreport;
+  var G = FACS.gating, A = FACS.analysis, C = FACS.compare, P = FACS.plots, E = FACS.exporter, S = FACS.stats, F = FACS.fmt, R = FACS.groups, K = FACS.controls, LR = FACS.labreport, RA = FACS.ratio;
 
   var state = {
     samples: [],            // {id, fcs, name, include, role, controlId, p1:{lo,hi}, p1Auto, result, error}
@@ -31,6 +31,8 @@
     // mode 'single' (one group vs controls) | 'compare' (between plasmid groups); cmp.sel: group name -> included (default: shown
     // in Compare plasmids); cmp.map: tube number -> construct for groups still named "G1 #3"
     lab: { mode: 'single', group: null, info: {}, cmp: { channel: 'red', sel: {}, normalize: false, map: Object.assign({}, FACS.labreport.DEFAULT_MAP) } },
+    // ratio calculator: rows {num, den: 'g:<group name>' | 's:<file name>', ch: 'green'|'red'|'green/red'|'red/green'}
+    ratio: { rows: [], bgSub: false, err: 'sd' },
     comparison: null,
     pendingSession: null    // session file read before its .fcs files were loaded
   };
@@ -160,7 +162,7 @@
       gateFit: state.gateFit,
       settings: {
         channels: state.channels, labels: state.labels, thr: state.thr, cellGate: state.cellGate, display: state.display,
-        cmp: state.cmp, lab: state.lab, grp: Object.assign({}, state.grp, { bg: /^\d+$/.test(state.grp.bg) ? { file: fileOf(+state.grp.bg) } : state.grp.bg }),
+        cmp: state.cmp, lab: state.lab, ratio: state.ratio, grp: Object.assign({}, state.grp, { bg: /^\d+$/.test(state.grp.bg) ? { file: fileOf(+state.grp.bg) } : state.grp.bg }),
         chart: Object.assign({}, state.chart, { order: state.chart.order.map(gname).filter(Boolean), hidden: hidden, refId: gname(state.chart.refId) })
       }
     };
@@ -177,7 +179,7 @@
     var byFile = {}, set = sess.settings || {};
     state.samples.forEach(function (s) { byFile[s.fcs.fileName] = s; });
     var idOf = function (f) { return f && byFile[f] ? byFile[f].id : null; };
-    ['channels', 'labels', 'thr', 'cellGate', 'display', 'cmp', 'lab'].forEach(function (k) { if (set[k]) Object.assign(state[k], set[k]); });
+    ['channels', 'labels', 'thr', 'cellGate', 'display', 'cmp', 'lab', 'ratio'].forEach(function (k) { if (set[k]) Object.assign(state[k], set[k]); });
     var found = [], missing = [];
     if ((sess.samples || []).some(function (x) { return x.role === 'gate' && byFile[x.file]; })) state.samples.forEach(function (s) { if (s.role === 'gate') s.role = ''; });
     (sess.samples || []).forEach(function (x) {
@@ -990,6 +992,7 @@
     $('grp-settings').innerHTML = setText ? '<p class="' + (/^WARNING/.test(setText) ? 'msg error' : 'hint') + '">' + E.esc(setText) + '</p>' : '';
     renderControlStrains(stats);
     renderChart(stats);
+    renderRatios(stats);
     var plasmidGroups = state.groups.filter(function (g) { return !g.control; });
     $('grp-editor-count').textContent = '(' + plasmidGroups.length + ' plasmid groups, ' + plasmidGroups.reduce(function (a, g) { return a + g.members.length; }, 0) + ' tubes)';
   }
@@ -1036,6 +1039,92 @@
     plasmids.forEach(function (g) { if (c.order.indexOf(g.id) < 0) c.order.push(g.id); });
     plasmids.sort(function (a, b) { return c.order.indexOf(a.id) - c.order.indexOf(b.id); });
     return { ctrls: ctrls, plasmids: plasmids };
+  }
+
+  // ---------- ratio calculator ----------
+  // Groups are referred to by name and tubes by file name, so a saved session finds them again.
+  var RATIO_CH = [['green', 'GFP'], ['red', 'RFP'], ['green/red', 'GFP ÷ RFP'], ['red/green', 'RFP ÷ GFP']];
+  function ratioChannels(ch) { var p = String(ch).split('/'); return { num: p[0], den: p[1] || p[0] }; }
+  function ratioSide(key, k, stats) {
+    var kind = String(key).slice(0, 2), name = String(key).slice(2), metric = state.grp.metric;
+    if (kind === 'g:') {
+      var g = stats.filter(function (x) { return x.name === name; })[0];
+      if (!g) return null;
+      var st = g.ch[k];
+      return { name: g.name, channel: k, n: st.n, mean: st.mean, sd: st.sd, sem: st.sem, values: st.values,
+        bgMean: st.vs ? st.vs.controlMean : NaN, bgSd: st.vs ? st.vs.controlSd : NaN };
+    }
+    var s = state.samples.filter(function (x) { return x.fcs.fileName === name && x.result; })[0];
+    if (!s) return null;
+    var v = replicateOf(s, metric)[k], c = s.role === 'neg' ? null : controlFor([s], metric), sum = R.summary([v]);
+    return { name: s.name, channel: k, n: sum.n, mean: sum.mean, sd: NaN, sem: NaN, values: sum.values,
+      bgMean: c ? c[k].mean : NaN, bgSd: c ? c[k].sd : NaN };
+  }
+  function ratioResults(stats) {
+    var o = state.ratio;
+    return o.rows.map(function (row) {
+      var ch = ratioChannels(row.ch), a = ratioSide(row.num, ch.num, stats), b = ratioSide(row.den, ch.den, stats);
+      return { row: row, a: a, b: b, res: a && b ? RA.compute(a, b, { bgSub: o.bgSub, err: o.err }) : null };
+    });
+  }
+  function renderRatios(stats) {
+    var o = state.ratio, L = state.labels, errName = o.err === 'sem' ? 'SEM' : 'SD';
+    $('ratio-err').value = o.err; $('ratio-bg').checked = o.bgSub;
+    var plasmids = stats.filter(function (g) { return g.kind === 'plasmid'; }), others = stats.filter(function (g) { return g.kind !== 'plasmid'; });
+    if (!o.rows.length && plasmids.length >= 2) o.rows.push({ num: 'g:' + plasmids[0].name, den: 'g:' + plasmids[1].name, ch: state.chart.channel === 'red' ? 'red' : 'green' });
+    function options(sel) {
+      var e = el('select', { class: 'ratio-pick' });
+      [['Plasmid groups', plasmids], ['Controls', others]].forEach(function (p) {
+        if (!p[1].length) return;
+        e.appendChild(el('optgroup', { label: p[0] }, p[1].map(function (g) { return el('option', { value: 'g:' + g.name, text: g.name + (g.n > 1 ? ' (n = ' + g.n + ')' : '') }); })));
+      });
+      e.appendChild(el('optgroup', { label: 'Single tubes' }, state.samples.filter(function (x) { return x.result && x.role !== 'gate'; })
+        .map(function (x) { return el('option', { value: 's:' + x.fcs.fileName, text: x.name + ' (tube)' }); })));
+      e.value = sel;
+      return e;
+    }
+    var t = $('ratio-table');
+    t.innerHTML = '';
+    var COLS = ['Numerator', '', 'Denominator', 'Channel', 'Ratio ± ' + errName, 'log₂', 'Numerator value', 'Denominator value', 'Replicate ratios', ''];
+    t.appendChild(el('thead', null, [el('tr', null, COLS
+      .map(function (h) { return el('th', { text: h }); }))]));
+    var body = el('tbody');
+    function fmtSide(x, ch) { return isFinite(x.value) ? F.num(x.value) + (isFinite(x.err) ? ' ± ' + F.num(x.err) : '') : '–'; }
+    function fr(x) { return isFinite(x) ? (x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x >= 0.1 ? x.toFixed(3) : x.toPrecision(2)) : '–'; }
+    ratioResults(stats).forEach(function (r, i) {
+      var row = r.row, num = options(row.num), den = options(row.den);
+      num.addEventListener('change', function () { row.num = num.value; renderRatios(stats); });
+      den.addEventListener('change', function () { row.den = den.value; renderRatios(stats); });
+      var ch = el('select', null, RATIO_CH.map(function (c) { return el('option', { value: c[0], text: c[1].replace('GFP', L.green).replace('RFP', L.red) }); }));
+      ch.value = row.ch;
+      ch.addEventListener('change', function () { row.ch = ch.value; renderRatios(stats); });
+      var swap = el('button', { class: 'small', text: '⇄', title: 'Swap numerator and denominator', onclick: function () { var x = row.num; row.num = row.den; row.den = x; renderRatios(stats); } });
+      var del = el('button', { class: 'small icon', text: '×', title: 'Remove this ratio', onclick: function () { o.rows.splice(i, 1); renderRatios(stats); } });
+      var res = r.res, notes = res ? res.notes : ['sample or group not found'];
+      var nTxt = function (s) { return s ? ' (n = ' + s.n + ')' : ''; };
+      body.appendChild(el('tr', { class: 'ratio-row' + (res && res.ok ? '' : ' flagged') + (notes.length ? ' has-notes' : '') }, [
+        el('td', null, [num]), el('td', null, [swap]), el('td', null, [den]), el('td', null, [ch]),
+        el('td', { class: 'ratio-val', text: res && res.ok ? fr(res.ratio) + (isFinite(res.err) ? ' ± ' + fr(res.err) : '') : 'n.d.' }),
+        el('td', { text: res && res.ok ? res.log2.toFixed(2) : '–' }),
+        el('td', { text: res ? fmtSide(res.num) + nTxt(r.a) : '–' }), el('td', { text: res ? fmtSide(res.den) + nTxt(r.b) : '–' }),
+        el('td', { text: res && res.ok && res.reps.length > 1 ? res.reps.map(fr).join(', ') : '–' }),
+        el('td', null, [del])
+      ]));
+      // Notes (background level, single tubes, mixed channels) on their own line under the ratio.
+      if (notes.length) body.appendChild(el('tr', { class: 'ratio-notes' }, [el('td', { colspan: COLS.length, text: '⚠ ' + notes.map(function (x) { return x.charAt(0).toUpperCase() + x.slice(1); }).join('. ') + '.' })]));
+    });
+    t.appendChild(body);
+  }
+  function ratiosCSV() {
+    var stats = groupStats(), L = state.labels, o = state.ratio;
+    var rows = ratioResults(stats).map(function (r) {
+      var res = r.res || { num: {}, den: {}, notes: ['not found'] }, ch = ratioChannels(r.row.ch);
+      return [r.a ? r.a.name : r.row.num, r.b ? r.b.name : r.row.den, L[ch.num] + (ch.num !== ch.den ? ' / ' + L[ch.den] : ''), R.METRICS[state.grp.metric].label,
+        o.bgSub ? 'yes' : 'no', res.num.value, res.num.err, r.a ? r.a.n : '', res.den.value, res.den.err, r.b ? r.b.n : '',
+        res.ratio, res.err, o.err.toUpperCase(), res.log2, (res.reps || []).join(' | '), res.notes.join('; ')];
+    });
+    E.downloadCSV(['Numerator', 'Denominator', 'Channel', 'Metric', 'Background subtracted', 'Numerator value', 'Numerator error', 'Numerator n',
+      'Denominator value', 'Denominator error', 'Denominator n', 'Ratio', 'Ratio error', 'Error type', 'log2 ratio', 'Replicate ratios', 'Notes'], rows, 'facs_ratios.csv');
   }
 
   // Width that fits the element `box` (minus the figure frame), between 560 px and the preferred width.
@@ -1232,6 +1321,7 @@
       if (!c || !c.fromNumber) return;
       var name = c.sg + ' ' + c.construct;
       if (state.lab.cmp.sel[g.name] !== undefined) { state.lab.cmp.sel[name] = state.lab.cmp.sel[g.name]; delete state.lab.cmp.sel[g.name]; }
+      state.ratio.rows.forEach(function (r) { if (r.num === 'g:' + g.name) r.num = 'g:' + name; if (r.den === 'g:' + g.name) r.den = 'g:' + name; });
       g.name = name; n++;
     });
     return n;
@@ -1720,6 +1810,14 @@
     });
     $('btn-grp-new').addEventListener('click', function () { state.groups.push({ id: nextGroupId++, name: 'New group ' + nextGroupId, members: [] }); renderGroupEditorKeepEmpty(); });
     $('btn-grp-csv').addEventListener('click', groupsCSV);
+    $('ratio-err').addEventListener('change', function () { state.ratio.err = this.value; renderRatios(groupStats()); });
+    $('ratio-bg').addEventListener('change', function () { state.ratio.bgSub = this.checked; renderRatios(groupStats()); });
+    $('ratio-add').addEventListener('click', function () {
+      var rows = state.ratio.rows, last = rows[rows.length - 1];
+      rows.push(last ? { num: last.num, den: last.den, ch: last.ch } : { num: '', den: '', ch: 'green' });
+      renderRatios(groupStats());
+    });
+    $('ratio-csv').addEventListener('click', ratiosCSV);
     $('lab-group').addEventListener('change', function () { state.lab.group = this.value; renderLab(); });
     [['lab-construct', 'construct'], ['lab-expected', 'expected'], ['lab-loc', 'loc']].forEach(function (p) {
       $(p[0]).addEventListener('change', function () { var lr = currentLabReport(); if (lr) { lr.info[p[1]] = this.value.trim(); renderLab(); } });

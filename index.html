@@ -161,6 +161,21 @@
           </details>
         </section>
 
+        <section class="section" id="ratio-sec">
+          <h3>Ratio calculator</h3>
+          <p class="hint">Fluorescence intensity ratio numerator ÷ denominator, for plasmid groups (mean of the replicates) or single
+            tubes, using the intensity metric and background control chosen above. Error = SD or SEM propagated from both sides:
+            r · √((e<sub>a</sub>/a)² + (e<sub>b</sub>/b)²). Replicate ratios = each numerator replicate ÷ the denominator mean.</p>
+          <div class="controls">
+            <label>Error<select id="ratio-err"><option value="sd">SD</option><option value="sem">SEM</option></select></label>
+            <label class="check"><input type="checkbox" id="ratio-bg"> Subtract the background first</label>
+            <span class="spacer"></span>
+            <button id="ratio-add">Add ratio</button>
+            <button id="ratio-csv">Ratios CSV</button>
+          </div>
+          <div class="table-wrap"><table id="ratio-table" class="data ratio-table"></table></div>
+        </section>
+
         <section class="section">
           <h3>Group statistics</h3>
           <p class="hint">Each replicate is one tube; its intensity is the chosen metric of its P1 events. The group value is the mean of
@@ -258,6 +273,7 @@
 <script src="js/compare.js"></script>
 <script src="js/groups.js"></script>
 <script src="js/controls.js"></script>
+<script src="js/ratio.js"></script>
 <script src="js/labreport.js"></script>
 <script src="js/logicle.js"></script>
 <script src="js/plots.js"></script>
